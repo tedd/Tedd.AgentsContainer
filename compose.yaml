@@ -1,0 +1,20 @@
+services:
+  agents:
+    image: ${AGENTS_IMAGE:-ghcr.io/tedd/tedd.agentscontainer:latest}
+    build:
+      context: .
+    restart: unless-stopped
+    ports:
+      - "${AGENTS_SSH_BIND:-127.0.0.1}:${AGENTS_SSH_PORT:-2222}:2222"
+    volumes:
+      - type: volume
+        source: state
+        target: /state
+      - type: bind
+        source: ${AGENTS_AUTHORIZED_KEYS:-./authorized_keys}
+        target: /run/authorized_keys
+        read_only: true
+        bind:
+          create_host_path: false
+volumes:
+  state:

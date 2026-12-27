@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# ShellCheck cannot read a file that exists only in the image.
+# shellcheck source=/dev/null
+source /etc/profile.d/agents.sh
+
+sessions=(claude codex antigravity)
+server=(tmux -L agents -f /etc/agents-tmux.conf)
+
+start_session() {
+    local name=$1 executable=$1
+    if [[ $name == antigravity ]]; then
+        executable=agy
+    fi
+    local directory="$HOME/work/$name"
+    mkdir -p "$directory"
+    "${server[@]}" new-session -d -s "$name" -c "$directory" "exec /usr/local/bin/$executable"
+}
+
+usage() {
+    echo 'Usage: agentctl list | attach <claude|codex|antigravity> | restart <claude|codex|antigravity>' >&2
+    exit 2
+}
+
+case "${1:-}" in
+    start-all)
+        for name in "${sessions[@]}"; do
+            start_session "$name"
+        done
+        ;;
+    list)
+        "${server[@]}" list-panes -a -F '#{session_name} #{pane_current_path} exited=#{pane_dead}'
+        ;;
+    attach|restart)
+        name=${2:-}
+        case "$name" in claude|codex|antigravity) ;; *) usage ;; esac
+        if [[ $1 == restart ]]; then
+            if "${server[@]}" has-session -t "=$name" 2>/dev/null; then
+                "${server[@]}" kill-session -t "=$name"
+            fi
+            start_session "$name"
+        else
+            exec "${server[@]}" attach-session -t "=$name"
+        fi
+        ;;
+    *) usage ;;
+esac

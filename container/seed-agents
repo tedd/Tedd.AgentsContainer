@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+store="$HOME/.agent-binaries"
+release=$(cat /opt/agents/agents.id)
+mkdir -p "$store" "$HOME/.local/bin"
+exec 9>"$store/.lock"
+flock 9
+
+if [[ ! -d "$store/$release" ]]; then
+    stage=$(mktemp -d "$store/.stage.XXXXXXXX")
+    trap 'rm -rf -- "$stage"' EXIT
+    tar --extract --file /opt/agents/agents.tar --directory "$stage"
+    mv -T -- "$stage" "$store/$release"
+    trap - EXIT
+fi
+ln -sfnT "$release" "$store/current"

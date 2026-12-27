@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ ! -s /run/authorized_keys ]]; then
+    echo 'Mount a file containing an SSH public key at /run/authorized_keys.' >&2
+    exit 1
+fi
+
+install -d -m 0755 /run/sshd /run/agents-ssh
+install -m 0644 /run/authorized_keys /run/agents-ssh/agent
+install -d -m 0700 /state/.sshd
+if [[ ! -f /state/.sshd/host_ed25519 ]]; then
+    ssh-keygen -q -t ed25519 -N '' -f /state/.sshd/host_ed25519
+fi
+/usr/sbin/sshd -t -f /etc/agents-sshd.conf
+
+install -d -m 0700 -o agent -g agent /state/home
+runuser -u agent -- /usr/local/bin/seed-agents
+runuser -u agent -- /usr/local/bin/agentctl start-all
+
+exec /usr/sbin/sshd -D -e -f /etc/agents-sshd.conf
