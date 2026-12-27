@@ -41,7 +41,7 @@ Run these steps over SSH as `agent`. Open links in a browser on your computer.
 | --- | --- |
 | Claude Code | Attach to `claude` and follow the sign-in prompt, or run `claude auth login` in the SSH shell. [Claude documentation](https://code.claude.com/docs/en/quickstart) |
 | Codex | Run `codex login --device-auth` and follow the device-code instructions. Enable device-code login in your ChatGPT account or workspace settings first. Restart the `codex` session if it still displays the sign-in screen. [Codex documentation](https://developers.openai.com/codex/auth) |
-| Antigravity | Run `agy` in the SSH shell to use Google's SSH sign-in flow. Open the authorization URL and paste the resulting code into the CLI. Exit that invocation and restart the `antigravity` session to pick up the credentials. [Antigravity documentation](https://antigravity.google/docs/install/?tab=cli) |
+| Antigravity | Run `agy login --no-browser` in the SSH shell. Open the authorization URL and paste the resulting code into the CLI. Restart the `antigravity` session to pick up the credentials. [Antigravity documentation](https://antigravity.google/docs/install/?tab=cli) |
 
 SSH keys grant access to the shared `agent` account. Anyone with that access can use the three agents, their saved credentials, and their files.
 

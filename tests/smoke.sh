@@ -18,7 +18,7 @@ cleanup() {
 trap cleanup EXIT
 
 ssh-keygen -q -t ed25519 -N '' -f "$scratch/key"
-ssh_options=(-i "$scratch/key" -o BatchMode=yes -o IdentitiesOnly=yes
+ssh_options=(-F /dev/null -i "$scratch/key" -o BatchMode=yes -o IdentitiesOnly=yes
     -o ConnectTimeout=2 -o StrictHostKeyChecking=accept-new -o HostKeyAlias=agents-smoke
     -o "UserKnownHostsFile=$scratch/known_hosts")
 
@@ -28,7 +28,7 @@ connect() {
 
 wait_for_ssh() {
     local address
-    for attempt in {1..60}; do
+    for ((attempt = 0; attempt < 60; attempt++)); do
         address=$("${compose[@]}" port agents 2222 2>/dev/null || true)
         port=${address##*:}
         if [[ $port ]] && connect true 2>/dev/null; then
@@ -37,6 +37,7 @@ wait_for_ssh() {
         sleep 1
     done
     echo 'SSH did not start.' >&2
+    if [[ $port ]]; then connect true || true; fi
     return 1
 }
 
@@ -55,7 +56,6 @@ for binary in claude codex agy; do
 done
 sessions=$(agentctl list)
 for name in claude codex antigravity; do
-    mkdir -p "$HOME/work/$name"
     grep -Fx "$name $HOME/work/$name exited=0" <<< "$sessions"
 done
 gcc --version
@@ -78,9 +78,9 @@ fi
 # Restart with the same container and endpoint to check host-key continuity.
 "${compose[@]}" restart
 wait_for_ssh
-connect 'test -f "$HOME/work/codex/persisted" && agentctl list'
+connect 'test -f /state/home/work/codex/persisted && agentctl list'
 
 # Recreate the container without replacing its volume.
 "${compose[@]}" up -d --force-recreate --no-build --pull never
 wait_for_ssh
-connect 'test -f "$HOME/work/codex/persisted" && agentctl list'
+connect 'test -f /state/home/work/codex/persisted && agentctl list'
