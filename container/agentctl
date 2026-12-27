@@ -10,9 +10,10 @@ server=(tmux -L agents -f /etc/agents-tmux.conf)
 
 start_session() {
     local name=$1 executable=$1
-    if [[ $name == antigravity ]]; then
-        executable=agy
-    fi
+    case "$name" in
+        antigravity) executable=agy ;;
+        codex) executable="codex --sandbox danger-full-access --ask-for-approval on-request" ;;
+    esac
     local directory="$HOME/work/$name"
     mkdir -p "$directory"
     "${server[@]}" new-session -d -s "$name" -c "$directory" "exec /usr/local/bin/$executable"

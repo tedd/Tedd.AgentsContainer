@@ -5,7 +5,8 @@ export AGENTS_IMAGE=${1:?Pass the locally built image tag}
 export AGENTS_SSH_PORT=0
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/agents-smoke.XXXXXXXX")
 export AGENTS_AUTHORIZED_KEYS="$scratch/key.pub"
-compose=(docker compose --project-name "agents-smoke-${scratch##*.}")
+suffix=${scratch##*.}
+compose=(docker compose --project-name "agents-smoke-${suffix,,}")
 cleanup() {
     local status=$?
     if (( status != 0 )); then
@@ -18,7 +19,7 @@ trap cleanup EXIT
 
 ssh-keygen -q -t ed25519 -N '' -f "$scratch/key"
 ssh_options=(-i "$scratch/key" -o BatchMode=yes -o IdentitiesOnly=yes
-    -o ConnectTimeout=2 -o StrictHostKeyChecking=accept-new
+    -o ConnectTimeout=2 -o StrictHostKeyChecking=accept-new -o HostKeyAlias=agents-smoke
     -o "UserKnownHostsFile=$scratch/known_hosts")
 
 connect() {
@@ -64,7 +65,7 @@ pipx --version
 node --version
 npm --version
 dotnet --version
-java -version
+java -version 2>&1 | grep -F 'version "25.'
 javac -version
 touch "$HOME/work/codex/persisted"
 REMOTE
