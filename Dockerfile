@@ -43,6 +43,10 @@ RUN mkdir -p "$HOME" payload \
     && curl --fail --show-error --silent --location --retry 3 \
         https://antigravity.google/cli/install.sh --output /seed/install-agy.sh \
     && bash /seed/install-agy.sh --dir /seed/payload/bin \
+    && curl --fail --show-error --silent --location --retry 3 \
+        https://raw.githubusercontent.com/tedd/Tedd.DotNetLab/main/tools/install.sh --output /seed/install-dotnetlab.sh \
+    && bash /seed/install-dotnetlab.sh --client none --skip-path --install-dir /seed/payload/lib/dotnetlab \
+    && rm payload/lib/dotnetlab/dotnetlab \
     && payload/bin/claude --version \
     && payload/bin/codex --version \
     && payload/bin/agy --version \
@@ -53,7 +57,8 @@ FROM base
 LABEL org.opencontainers.image.source="https://github.com/Tedd/Tedd.AgentsContainer"
 COPY --from=vendor /seed/agents.tar /seed/agents.id /opt/agents/
 COPY --chmod=0755 container/entrypoint container/seed-agents container/agentctl container/run-agent \
-    container/run-connection container/setup-server container/apt-state /usr/local/bin/
+    container/run-connection container/setup-server container/apt-state \
+    container/dotnetlab /usr/local/bin/
 COPY container/setup.html /usr/local/share/agents/
 COPY container/codex.toml /etc/codex/config.toml
 COPY container/tmux.conf /etc/agents-tmux.conf

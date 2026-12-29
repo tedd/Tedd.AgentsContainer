@@ -16,3 +16,15 @@ if [[ ! -d "$store/$release" ]]; then
     trap - EXIT
 fi
 ln -sfnT "$release" "$store/current"
+
+# Register the DotNetLab MCP server and skill with the agents, once for each bundle.
+configured="$store/.dotnetlab-release"
+if [[ ! -f $configured || $(< "$configured") != "$release" ]]; then
+    for client in claude codex antigravity; do
+        if ! dotnetlab install "$client" --scope user > /dev/null; then
+            echo "Could not configure DotNetLab for $client. The next start tries again." >&2
+            exit 0
+        fi
+    done
+    printf '%s\n' "$release" > "$configured"
+fi

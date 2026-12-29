@@ -76,6 +76,8 @@ Codex uses the container as its sandbox because default Docker settings block th
 
 The Compose volume mounts at `/state`. It holds the full agent installations, the SSH host key, the generated setup password, and the agent home directory. Provider credentials and settings live under `/state/home`. Startup workspaces are `/state/home/work/claude`, `/state/home/work/codex`, and `/state/home/work/antigravity`. Mount a volume per running container. Back up the volume securely. `docker compose down -v` deletes it.
 
+[DotNetLab](https://github.com/tedd/Tedd.DotNetLab) is installed for .NET performance work. Its MCP server and skill are registered with all three agents, and the `dotnetlab` command is available in the shell. Its workspace is `/state/home/.local/share/dotnetlab/workspace`. When a new image starts for the first time, the container registers DotNetLab again and keeps your other agent settings.
+
 Use the provided Bash shell, GNU utilities, Git, C/C++ compilers, CMake, Ninja, Python and pip, pipx, Node.js and npm, .NET SDK, and Java and Maven. Install more tools in either of these ways:
 
 - **System packages:** run `sudo apt-get update && sudo apt-get install <package>`. The container records the package names in the volume. After you replace the container, it installs them again in the background, which needs network access. Packages from additional APT repositories, and files that you add outside `/state`, do not persist. Add those to the Dockerfile.
@@ -85,4 +87,4 @@ Use the provided Bash shell, GNU utilities, Git, C/C++ compilers, CMake, Ninja, 
 
 The GitHub Actions workflow builds both architectures on native runners, checks startup and SSH, then publishes a single multi-platform image. It runs on pushes to `main`, on demand, and daily. Builds resolve current vendor CLI releases and current packages for Ubuntu 24.04, Node.js 24 LTS, .NET 10 LTS, and Java 25 LTS.
 
-Run `docker compose pull && docker compose up -d --no-build` to replace a registry-based container. Run the local build commands again if you build from source. At startup, the container activates the image's bundled CLI versions from the volume and preserves provider settings and work. Older binary bundles remain under `/state/home/.agent-binaries` for rollback. The Codex Remote Control server is a separate copy in the volume and updates itself.
+Run `docker compose pull && docker compose up -d --no-build` to replace a registry-based container. Run the local build commands again if you build from source. At startup, the container activates the image's bundled CLI and DotNetLab versions from the volume and preserves provider settings and work. Older binary bundles remain under `/state/home/.agent-binaries` for rollback. The Codex Remote Control server is a separate copy in the volume and updates itself.

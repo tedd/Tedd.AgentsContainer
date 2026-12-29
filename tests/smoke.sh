@@ -105,6 +105,12 @@ javac -version
 touch "$HOME/work/codex/persisted"
 test "$(hostname)" = agents-smoke
 sudo -n true
+dotnetlab version
+# This command starts the MCP server and checks its response.
+claude mcp list | grep -E '^dotnetlab: .*Connected'
+codex mcp list | grep '^dotnetlab '
+agy mcp list | grep '^dotnetlab '
+for skills in .claude .codex .gemini/config; do test -f "$HOME/$skills/skills/dotnetlab/SKILL.md"; done
 if tmux -L agents show-environment -g | grep AGENTS_SETUP_PASSWORD; then exit 1; fi
 REMOTE
 
