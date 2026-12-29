@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents setup</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+body { max-width: 60rem; margin: 0 auto; padding: 1rem; }
+section { border: 1px solid #8886; border-radius: .5rem; padding: 1rem; margin: 1rem 0; }
+h2 { margin: 0; font-size: 1.2rem; }
+header { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: baseline; }
+pre { max-height: 24rem; overflow: auto; padding: .75rem; background: #8881; border-radius: .25rem;
+      white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
+form, .buttons { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+input { flex: 1 1 16rem; }
+input, button { font: inherit; padding: .4rem .7rem; }
+#error { color: #c22; }
+</style>
+<h1>Agents on <span id="host">this container</span></h1>
+<p>Sign in to each agent, then answer the questions in its terminal. Open the links in this browser.</p>
+<p id="error" role="alert"></p>
+<main></main>
+<script>
+const info = {
+  claude: {title: 'Claude Code', use: 'https://claude.ai/code'},
+  codex: {title: 'Codex', use: null},
+  antigravity: {title: 'Antigravity', use: 'https://antigravity.google.com'},
+};
+const states = {
+  starting: 'Starting',
+  'signed-out': 'Needs sign-in',
+  question: 'Needs an answer',
+  running: 'Remote Control process is running',
+  retrying: 'Stopped, will start again',
+};
+const error = document.getElementById('error');
+const panels = {};
+
+function element(tag, properties = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+}
+function link(url) {
+  return element('a', {href: url, target: '_blank', rel: 'noopener noreferrer'}, url);
+}
+async function request(path, body) {
+  const response = await fetch(path, body && {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Agents-Setup': '1'},
+    body: JSON.stringify(body),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error);
+  return result;
+}
+async function act(path, body) {
+  try {
+    await request(path, body);
+    await refresh();
+  } catch (problem) {
+    error.textContent = problem.message;
+  }
+}
+function button(label, path, body) {
+  return element('button', {type: 'button', onclick: () => act(path, body)}, label);
+}
+function createPanel(agent) {
+  const {title, use} = info[agent];
+  const send = (label, body) => button(label, '/api/send', {agent, ...body});
+  const state = element('span');
+  const screen = element('pre', {tabIndex: 0});
+  const input = element('input', {autocomplete: 'off', spellcheck: false, placeholder: 'Code or answer'});
+  input.setAttribute('aria-label', 'Input for ' + title);
+  const form = element('form', {onsubmit(event) {
+    event.preventDefault();
+    const text = input.value.trim();
+    input.value = '';
+    act('/api/send', {agent, text});
+  }}, input, element('button', {}, 'Send'));
+  const signIn = send('Start sign-in', {key: 'Enter'});
+  const again = send('Sign in again', {text: 's'});
+  const pair = send('Create pairing code', {text: 'p'});
+  const buttons = element('div', {className: 'buttons'}, signIn, again, pair,
+    send('Yes', {text: 'y'}), send('Enter', {key: 'Enter'}), send('↑', {key: 'Up'}), send('↓', {key: 'Down'}),
+    send('Esc', {key: 'Escape'}), send('Ctrl+C', {key: 'C-c'}), button('Restart', '/api/restart', {agent}));
+  const header = element('header', {}, element('h2', {}, title), state);
+  if (use) header.append(link(use));
+  document.querySelector('main').append(element('section', {}, header, screen, form, buttons));
+  return {update(data) {
+    state.textContent = states[data.state] ?? data.state;
+    signIn.hidden = data.state !== 'signed-out';
+    again.hidden = data.state !== 'retrying';
+    pair.hidden = agent !== 'codex' || data.state !== 'running';
+    if (screen.dataset.text === data.screen) return;
+    screen.dataset.text = data.screen;
+    // The terminal text is not trusted. Add it as text, and make only its links active.
+    screen.replaceChildren(...data.screen.split(/(https:\/\/[^\s"'<>]+)/)
+      .map((part, index) => index % 2 ? link(part) : part));
+    screen.scrollTop = screen.scrollHeight;
+  }};
+}
+async function refresh() {
+  const {host, agents} = await request('/api/agents');
+  document.getElementById('host').textContent = host;
+  for (const agent of agents) (panels[agent.name] ??= createPanel(agent.name)).update(agent);
+}
+async function poll() {
+  try {
+    await refresh();
+    error.textContent = '';
+  } catch (problem) {
+    error.textContent = 'Cannot read the agent status: ' + problem.message;
+  }
+  setTimeout(poll, 2000);
+}
+poll();
+</script>
+</html>

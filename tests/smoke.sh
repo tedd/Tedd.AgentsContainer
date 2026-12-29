@@ -3,6 +3,9 @@ set -euo pipefail
 
 export AGENTS_IMAGE=${1:?Pass the locally built image tag}
 export AGENTS_SSH_PORT=0
+export AGENTS_SETUP_PORT=0
+export AGENTS_SETUP_PASSWORD=smoke-test
+export AGENTS_NAME=agents-smoke
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/agents-smoke.XXXXXXXX")
 export AGENTS_AUTHORIZED_KEYS="$scratch/key.pub"
 suffix=${scratch##*.}
@@ -41,6 +44,35 @@ wait_for_ssh() {
     return 1
 }
 
+setup_url() {
+    local address
+    address=$("${compose[@]}" port agents 8080)
+    echo "http://127.0.0.1:${address##*:}$1"
+}
+
+setup_status() {
+    local path=$1
+    shift
+    curl --silent --output /dev/null --write-out '%{http_code}' "$@" "$(setup_url "$path")"
+}
+
+agents_json() {
+    curl --fail --silent --user agent:smoke-test "$(setup_url /api/agents)"
+}
+
+# Pass a jq condition. Sign-in checks start the vendor CLIs, so allow some time.
+wait_for_agents() {
+    for ((attempt = 0; attempt < 60; attempt++)); do
+        if agents_json | jq --exit-status "$1" > /dev/null; then
+            return
+        fi
+        sleep 1
+    done
+    echo "The setup page did not report: $1" >&2
+    agents_json >&2 || true
+    return 1
+}
+
 "${compose[@]}" up -d --no-build --pull never
 wait_for_ssh
 connect bash -s <<'REMOTE'
@@ -68,7 +100,35 @@ dotnet --version
 java -version 2>&1 | grep -F 'version "25.'
 javac -version
 touch "$HOME/work/codex/persisted"
+test "$(hostname)" = agents-smoke
+sudo -n true
+if tmux -L agents show-environment -g | grep AGENTS_SETUP_PASSWORD; then exit 1; fi
 REMOTE
+
+# The setup page needs the password, and changes need the custom header.
+wait_for_agents '[.agents[].state] == ["signed-out", "signed-out", "signed-out"]'
+test "$(setup_status /)" = 401
+test "$(setup_status / --user agent:wrong)" = 401
+test "$(setup_status / --user agent:smoke-test)" = 200
+send=(--user agent:smoke-test --data '{"agent":"antigravity","key":"Enter"}')
+test "$(setup_status /api/send "${send[@]}")" = 403
+test "$(setup_status /api/send "${send[@]}" --header 'X-Agents-Setup: 1')" = 200
+wait_for_agents '.agents[2].screen | test("https://accounts.google.com/[^ ]+state=")'
+
+# Stubs stand in for signed-in vendor CLIs, which need real accounts.
+connect bash -s < "$(dirname "$0")/supervisor.sh"
+
+# The entrypoint replaces a session that ended.
+connect tmux -L agents kill-session -t =claude
+wait_for_agents '.agents[0].state == "signed-out"'
+
+# A package that is added to the running container must return after replacement.
+connect 'sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends sl > /dev/null'
+for ((attempt = 0; attempt < 20; attempt++)); do
+    if connect grep -Fxq sl /state/apt-packages; then break; fi
+    sleep 1
+done
+connect grep -Fxq sl /state/apt-packages
 
 if ssh "${ssh_options[@]}" -p "$port" root@127.0.0.1 true 2>/dev/null; then
     echo 'Root SSH login unexpectedly succeeded.' >&2
@@ -84,3 +144,13 @@ connect 'test -f /state/home/work/codex/persisted && agentctl list'
 "${compose[@]}" up -d --force-recreate --no-build --pull never
 wait_for_ssh
 connect 'test -f /state/home/work/codex/persisted && agentctl list'
+wait_for_agents '[.agents[].state] == ["signed-out", "signed-out", "signed-out"]'
+for ((attempt = 0; attempt < 60; attempt++)); do
+    if connect test -x /usr/games/sl; then break; fi
+    sleep 1
+done
+connect test -x /usr/games/sl
+
+# SSH is optional.
+AGENTS_AUTHORIZED_KEYS=/dev/null "${compose[@]}" up -d --force-recreate --no-build --pull never
+wait_for_agents '[.agents[].state] == ["signed-out", "signed-out", "signed-out"]'

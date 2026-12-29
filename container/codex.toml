@@ -1,0 +1,4 @@
+# Default Docker settings block the nested Codex sandbox, so the container is the boundary.
+# Settings in ~/.codex/config.toml override this file.
+sandbox_mode = "danger-full-access"
+approval_policy = "on-request"

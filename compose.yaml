@@ -4,8 +4,13 @@ services:
     build:
       context: .
     restart: unless-stopped
+    # The vendors show this name in their Remote Control device lists.
+    hostname: ${AGENTS_NAME:-agents}
+    environment:
+      AGENTS_SETUP_PASSWORD: ${AGENTS_SETUP_PASSWORD:-}
     ports:
       - "${AGENTS_SSH_BIND:-127.0.0.1}:${AGENTS_SSH_PORT:-2222}:2222"
+      - "${AGENTS_SETUP_BIND:-127.0.0.1}:${AGENTS_SETUP_PORT:-8080}:8080"
     volumes:
       - type: volume
         source: state

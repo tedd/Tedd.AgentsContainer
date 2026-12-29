@@ -9,14 +9,21 @@ sessions=(claude codex antigravity)
 server=(tmux -L agents -f /etc/agents-tmux.conf)
 
 start_session() {
-    local name=$1 executable=$1
-    case "$name" in
-        antigravity) executable=agy ;;
-        codex) executable="codex --sandbox danger-full-access --ask-for-approval on-request" ;;
-    esac
+    local name=$1
     local directory="$HOME/work/$name"
     mkdir -p "$directory"
-    "${server[@]}" new-session -d -s "$name" -c "$directory" "exec /usr/local/bin/$executable"
+    # A wide window keeps long sign-in links readable.
+    "${server[@]}" new-session -d -x 200 -y 50 -s "$name" -c "$directory" "exec /usr/local/bin/run-agent $name"
+}
+
+stop_session() {
+    if "${server[@]}" has-session -t "=$1" 2>/dev/null; then
+        "${server[@]}" kill-session -t "=$1"
+    fi
+}
+
+is_running() {
+    [[ $("${server[@]}" list-panes -t "=$1" -F '#{pane_dead}' 2>/dev/null) == 0 ]]
 }
 
 usage() {
@@ -25,9 +32,13 @@ usage() {
 }
 
 case "${1:-}" in
-    start-all)
+    # The entrypoint calls this repeatedly to replace a session that ended.
+    ensure)
         for name in "${sessions[@]}"; do
-            start_session "$name"
+            if ! is_running "$name"; then
+                stop_session "$name"
+                start_session "$name"
+            fi
         done
         ;;
     list)
@@ -37,10 +48,10 @@ case "${1:-}" in
         name=${2:-}
         case "$name" in claude|codex|antigravity) ;; *) usage ;; esac
         if [[ $1 == restart ]]; then
-            if "${server[@]}" has-session -t "=$name" 2>/dev/null; then
-                "${server[@]}" kill-session -t "=$name"
-            fi
-            start_session "$name"
+            stop_session "$name"
+            # The Codex server is a daemon that outlives its session.
+            if [[ $name == codex ]]; then codex remote-control stop > /dev/null 2>&1 || true; fi
+            if ! is_running "$name"; then start_session "$name"; fi
         else
             exec "${server[@]}" attach-session -t "=$name"
         fi

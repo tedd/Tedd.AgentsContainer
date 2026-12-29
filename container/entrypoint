@@ -1,21 +1,69 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ ! -s /run/authorized_keys ]]; then
-    echo 'Mount a file containing an SSH public key at /run/authorized_keys.' >&2
-    exit 1
-fi
+# Remove the password from the environment that the agents and their tools inherit.
+password=${AGENTS_SETUP_PASSWORD:-}
+unset AGENTS_SETUP_PASSWORD
 
 install -d -m 0755 /run/sshd /run/agents-ssh
-install -m 0644 /run/authorized_keys /run/agents-ssh/agent
-install -d -m 0700 /state/.sshd
-if [[ ! -f /state/.sshd/host_ed25519 ]]; then
-    ssh-keygen -q -t ed25519 -N '' -f /state/.sshd/host_ed25519
+install -d -m 0700 -o agent -g agent /run/agents /state/home
+
+ssh_pid=
+if [[ -s /run/authorized_keys ]]; then
+    install -m 0644 /run/authorized_keys /run/agents-ssh/agent
+    install -d -m 0700 /state/.sshd
+    if [[ ! -f /state/.sshd/host_ed25519 ]]; then
+        ssh-keygen -q -t ed25519 -N '' -f /state/.sshd/host_ed25519
+    fi
+    /usr/sbin/sshd -t -f /etc/agents-sshd.conf
+else
+    echo 'No SSH public key is mounted at /run/authorized_keys. SSH is off.' >&2
 fi
-/usr/sbin/sshd -t -f /etc/agents-sshd.conf
 
-install -d -m 0700 -o agent -g agent /state/home
+if [[ -z $password ]]; then
+    if [[ ! -s /state/.setup-password ]]; then
+        (umask 077; python3 -c 'import secrets; print(secrets.token_urlsafe(24))' > /state/.setup-password)
+    fi
+    password=$(< /state/.setup-password)
+    echo "Setup page: user name agent, password $password"
+fi
+
 runuser -u agent -- /usr/local/bin/seed-agents
-runuser -u agent -- /usr/local/bin/agentctl start-all
 
-exec /usr/sbin/sshd -D -e -f /etc/agents-sshd.conf
+# The trap calls this function.
+# shellcheck disable=SC2317
+stop() {
+    trap - TERM INT
+    kill "${background[@]}" 2>/dev/null || true
+    pkill -TERM -u agent || true
+    for ((attempt = 0; attempt < 50; attempt++)); do
+        pgrep -u agent > /dev/null || break
+        sleep 0.1
+    done
+    exit 0
+}
+background=()
+trap stop TERM INT
+
+if [[ -s /run/authorized_keys ]]; then
+    /usr/sbin/sshd -D -e -f /etc/agents-sshd.conf &
+    ssh_pid=$!
+    background+=("$ssh_pid")
+fi
+
+/usr/local/bin/apt-state &
+background+=("$!")
+
+while true; do
+    AGENTS_SETUP_PASSWORD=$password runuser -u agent -- /usr/local/bin/setup-server || true
+    sleep 2
+done &
+background+=("$!")
+
+while [[ -z $ssh_pid ]] || kill -0 "$ssh_pid" 2>/dev/null; do
+    runuser -u agent -- /usr/local/bin/agentctl ensure || true
+    sleep 10 &
+    wait "$!" || true
+done
+echo 'The SSH server stopped.' >&2
+exit 1

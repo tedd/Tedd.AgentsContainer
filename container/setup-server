@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Password-protected page that shows each agent's terminal and sends input to it."""
+import base64
+import hmac
+import json
+import os
+import re
+import subprocess
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+PASSWORD = os.environ.pop("AGENTS_SETUP_PASSWORD").encode()
+PAGE = Path("/usr/local/share/agents/setup.html").read_bytes()
+RUNTIME = Path("/run/agents")
+AGENTS = ("claude", "codex", "antigravity")
+KEYS = ("Enter", "Up", "Down", "Escape", "C-c")
+QUESTION = re.compile(r"\[y/n\]|\(y/n\)", re.IGNORECASE)
+
+
+def tmux(*arguments):
+    return subprocess.run(
+        ("tmux", "-L", "agents", *arguments),
+        capture_output=True, text=True, timeout=10, check=True,
+    ).stdout
+
+
+def describe(name):
+    try:
+        # -J joins wrapped lines, so that long sign-in links stay complete.
+        screen = tmux("capture-pane", "-p", "-J", "-S", "-100", "-t", f"={name}:")
+        state = (RUNTIME / name).read_text().strip()
+    except (OSError, subprocess.SubprocessError):
+        return {"name": name, "state": "starting", "screen": ""}
+    lines = [line.rstrip() for line in screen.rstrip().splitlines()]
+    if state == "running" and lines and QUESTION.search(lines[-1]):
+        state = "question"
+    return {"name": name, "state": state, "screen": "\n".join(lines)}
+
+
+def send(name, request):
+    target = ("-t", f"={name}:")
+    if "key" in request:
+        if request["key"] not in KEYS:
+            raise ValueError("Unknown key")
+        tmux("send-keys", *target, request["key"])
+        return
+    text = request["text"]
+    if not isinstance(text, str) or not text.isprintable():
+        raise ValueError("Text must be one printable line")
+    if text:
+        tmux("send-keys", *target, "-l", "--", text)
+        # Some prompts treat text and Enter in one read as a paste.
+        time.sleep(0.2)
+    tmux("send-keys", *target, "Enter")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "agents-setup"
+    sys_version = ""
+    timeout = 30
+
+    def authorized(self):
+        scheme, _, value = self.headers.get("Authorization", "").partition(" ")
+        try:
+            supplied = base64.b64decode(value, validate=True).partition(b":")[2]
+        except ValueError:
+            supplied = b""
+        if scheme.lower() == "basic" and hmac.compare_digest(supplied, PASSWORD):
+            return True
+        if value:
+            time.sleep(1)
+        self.respond(401, b"Sign in with the setup password.", "text/plain",
+                     ("WWW-Authenticate", 'Basic realm="Agents setup", charset="UTF-8"'))
+        return False
+
+    def respond(self, status, body, content_type, *headers):
+        self.send_response(status)
+        for header, value in (
+            ("Content-Type", content_type),
+            ("Content-Length", str(len(body))),
+            ("Cache-Control", "no-store"),
+            ("Referrer-Policy", "no-referrer"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; "
+             "script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; "
+             "form-action 'none'; frame-ancestors 'none'"),
+            *headers,
+        ):
+            self.send_header(header, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def respond_json(self, status, value):
+        self.respond(status, json.dumps(value).encode(), "application/json")
+
+    def do_GET(self):
+        if not self.authorized():
+            return
+        if self.path == "/":
+            self.respond(200, PAGE, "text/html; charset=utf-8")
+        elif self.path == "/api/agents":
+            self.respond_json(200, {"host": os.uname().nodename,
+                                    "agents": [describe(name) for name in AGENTS]})
+        else:
+            self.respond_json(404, {"error": "Not found"})
+
+    def do_POST(self):
+        if not self.authorized():
+            return
+        # A page on another origin cannot add this header without a CORS preflight.
+        if self.headers.get("X-Agents-Setup") != "1":
+            self.respond_json(403, {"error": "Missing X-Agents-Setup header"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 16384:
+                raise ValueError("Invalid request size")
+            request = json.loads(self.rfile.read(length))
+            name = request["agent"]
+            if name not in AGENTS:
+                raise ValueError("Unknown agent")
+            if self.path == "/api/send":
+                send(name, request)
+            elif self.path == "/api/restart":
+                subprocess.run(("agentctl", "restart", name), check=True, timeout=90,
+                               stdout=subprocess.DEVNULL)
+            else:
+                self.respond_json(404, {"error": "Not found"})
+                return
+        except (KeyError, TypeError, ValueError) as error:
+            self.respond_json(400, {"error": str(error)})
+        except subprocess.SubprocessError:
+            self.respond_json(502, {"error": "The agent terminal did not accept the command."})
+        else:
+            self.respond_json(200, {})
+
+    def log_message(self, *_):
+        """The page polls, so do not log each request."""
+
+
+ThreadingHTTPServer(("", 8080), Handler).serve_forever()

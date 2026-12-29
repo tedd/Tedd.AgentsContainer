@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Keeps one agent signed in and reachable through its vendor's Remote Control.
+# agentctl runs this script in the agent's tmux session.
+set -uo pipefail
+
+name=${1:?Pass claude, codex, or antigravity}
+state_file=${AGENTS_RUNTIME:-/run/agents}/$name
+
+# Ctrl+C stops the current command, not this supervisor.
+trap : INT
+
+set_state() { printf '%s\n' "$1" > "$state_file"; }
+
+signed_in() {
+    case "$name" in
+        claude) claude auth status ;;
+        codex) codex login status ;;
+        antigravity) agy login --status ;;
+    esac > /dev/null 2>&1 < /dev/null
+}
+
+sign_in() {
+    case "$name" in
+        claude) claude auth login ;;
+        codex) codex login --device-auth ;;
+        antigravity) agy login --no-browser ;;
+    esac
+}
+
+# The Codex server is a detached daemon, so poll it instead of waiting for it.
+codex_remote_control() {
+    local answer
+    codex remote-control start || return
+    echo 'To pair a device, type P and press Enter.'
+    while codex app-server daemon version > /dev/null 2>&1; do
+        if read -r -t 30 answer && [[ ${answer,,} == p ]]; then
+            codex remote-control pair
+        fi
+    done
+    return 1
+}
+
+remote_control() {
+    case "$name" in
+        claude) claude remote-control ;;
+        codex) codex_remote_control ;;
+        # "serve" is the foreground command behind "agy remote-control start".
+        antigravity) agy --add-dir "$PWD" remote-control serve ;;
+    esac
+}
+
+wait_for_sign_in() {
+    signed_in && return
+    set_state signed-out
+    echo "$name is not signed in. Press Enter to start the sign-in."
+    until signed_in; do
+        if read -r -t 30; then
+            sign_in
+            signed_in && return
+            echo "$name is not signed in. Press Enter to try again."
+        fi
+    done
+}
+
+delay=5
+while true; do
+    wait_for_sign_in
+    set_state running
+    echo "Starting Remote Control for $name."
+    started=$SECONDS
+    remote_control
+    code=$?
+    if (( SECONDS - started > 60 )); then delay=5; fi
+    set_state retrying
+    echo "Remote Control for $name stopped (exit $code). Next start in $delay seconds."
+    echo 'Press Enter to start now, or type S and press Enter to sign in again.'
+    if read -r -t "$delay" answer; then
+        if [[ ${answer,,} == s ]]; then sign_in; fi
+        delay=5
+    elif (( delay < 300 )); then
+        delay=$((delay * 2))
+    fi
+done

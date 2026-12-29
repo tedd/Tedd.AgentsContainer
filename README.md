@@ -1,10 +1,20 @@
 # Tedd.AgentsContainer
 
-A Docker environment for Claude Code, OpenAI Codex, and Google Antigravity CLI on Linux x64 and ARM64. All three start in separate terminal sessions under the unprivileged `agent` user. Connect with SSH to sign in, send prompts, and approve commands. Sessions continue when you detach.
+An always-on Docker workstation for Claude Code, OpenAI Codex, and Google Antigravity CLI on Linux x64 and ARM64. All three start with the container and stay reachable through their vendor's Remote Control, so you can work in the container from a browser or phone. Git, compilers, and SDKs are included, and the agents can install more.
 
 ## Start
 
-Install Docker with Compose and clone this repository. Copy your SSH **public** key into `authorized_keys` in the checkout. Add one public key per line if several operators need access. Keep the private keys on the client.
+Install Docker with Compose and clone this repository. Copy your SSH **public** key into `authorized_keys` in the checkout, with one key per line. To run without SSH, set `AGENTS_AUTHORIZED_KEYS=/dev/null` instead.
+
+You can put these settings in a `.env` file next to `compose.yaml`:
+
+| Variable | Default | Use |
+| --- | --- | --- |
+| `AGENTS_NAME` | `agents` | Host name of the container. Use a different name on each computer to tell them apart in Remote Control. |
+| `AGENTS_SETUP_PASSWORD` | Generated | Password of the setup page |
+| `AGENTS_SETUP_BIND`, `AGENTS_SETUP_PORT` | `127.0.0.1`, `8080` | Host address and port of the setup page |
+| `AGENTS_SSH_BIND`, `AGENTS_SSH_PORT` | `127.0.0.1`, `2222` | Host address and port of SSH |
+| `AGENTS_AUTHORIZED_KEYS` | `./authorized_keys` | SSH public keys. Recreate the container after you change the file. |
 
 Pull the image from GitHub Container Registry, or build it locally.
 
@@ -21,40 +31,49 @@ docker compose build --pull --no-cache
 docker compose up -d --no-build --pull never
 ```
 
+## Set up Remote Control
+
+1. Run `docker compose logs agents` to find the generated password, unless you set one.
+2. Open <http://127.0.0.1:8080> and sign in as `agent`. If Docker runs on another machine, first run `ssh -L 8080:127.0.0.1:8080 operator@docker-host` on your computer.
+3. For each agent, select **Start sign-in**, open the link, and complete the sign-in. If the vendor gives you a code, paste it into the agent's input field.
+4. Answer the questions in the agent's terminal. On its first start, Claude Code asks whether you trust the folder and whether to enable Remote Control.
+
+| Agent | Control it from | Requirements |
+| --- | --- | --- |
+| Claude Code | [claude.ai/code](https://claude.ai/code) or the Claude app | A Claude subscription. API keys do not work. [Documentation](https://code.claude.com/docs/en/remote-control) |
+| Codex | The ChatGPT app, after you select **Create pairing code** | Device-code login enabled in your ChatGPT settings. The Codex CLI marks this feature as experimental, and OpenAI documents device pairing only for its desktop app. [Documentation](https://developers.openai.com/codex/remote-connections) |
+| Antigravity | [antigravity.google.com](https://antigravity.google.com) or Antigravity Mobile | A personal Google Account, or a work account with Remote Control enabled. [Documentation](https://antigravity.google/docs/remote-control) |
+
+Sign-ins persist in the volume. After a container restart, the agents connect again without the setup page. If an agent stops, its supervisor starts it again, with a longer delay after repeated failures.
+
+The setup page controls the agents and their credentials, and it uses unencrypted HTTP. Keep it on loopback or a trusted private network. For access over other networks, use an SSH tunnel or an HTTPS reverse proxy.
+
+## Use SSH
+
 ```sh
 ssh -p 2222 agent@127.0.0.1
 agentctl list
 agentctl attach claude
-agentctl attach codex
-agentctl attach antigravity
+agentctl restart claude
 ```
 
-Detach from a session with **Ctrl+B**, then **D**. If an agent exits or needs to reload its sign-in, use `agentctl restart <name>`. Starting a fresh terminal does not automatically resume the prior conversation. Use the CLI's own session history to resume it.
-
-SSH listens on host loopback by default. From another machine, you can connect through the Docker host's SSH server with `ssh -J operator@docker-host -p 2222 agent@127.0.0.1`. Alternatively set `AGENTS_SSH_BIND` to the host's private network or VPN address. Set `AGENTS_SSH_PORT` to change the host port and `AGENTS_AUTHORIZED_KEYS` to use another public-key file. Recreate the container after updating the key file.
-
-## Sign in to the providers
-
-Run these steps over SSH as `agent`. Open links in a browser on your computer.
-
-| Agent | Sign-in |
-| --- | --- |
-| Claude Code | Attach to `claude` and follow the sign-in prompt, or run `claude auth login` in the SSH shell. [Claude documentation](https://code.claude.com/docs/en/quickstart) |
-| Codex | Run `codex login --device-auth` and follow the device-code instructions. Enable device-code login in your ChatGPT account or workspace settings first. Restart the `codex` session if it still displays the sign-in screen. [Codex documentation](https://developers.openai.com/codex/auth) |
-| Antigravity | Run `agy login --no-browser` in the SSH shell. Open the authorization URL and paste the resulting code into the CLI. Restart the `antigravity` session to pick up the credentials. [Antigravity documentation](https://antigravity.google/docs/install/?tab=cli) |
+`agentctl attach` opens the same terminal as the setup page. Detach with **Ctrl+B**, then **D**. To work in a terminal conversation, run `claude`, `codex`, or `agy` in the SSH shell. From another machine, use `ssh -J operator@docker-host -p 2222 agent@127.0.0.1`.
 
 SSH keys grant access to the shared `agent` account. Anyone with that access can use the three agents, their saved credentials, and their files.
 
 ## Storage and tools
 
-The startup Codex session uses Docker as its sandbox because default Docker settings block the nested Linux sandbox. Codex can access the full container workspace and can request approvals in its terminal. Run this container with dedicated project data and preserve the default Docker isolation.
+Codex uses the container as its sandbox because default Docker settings block the nested Linux sandbox. `/etc/codex/config.toml` sets this, and `~/.codex/config.toml` can override it. The `agent` user has `sudo` without a password, so an agent can become root in the container. Run this container with dedicated project data and preserve the default Docker isolation.
 
-The Compose volume mounts at `/state`. It holds the full agent installations, the SSH host key, and the agent home directory. Provider credentials and settings live under `/state/home`. Startup workspaces are `/state/home/work/claude`, `/state/home/work/codex`, and `/state/home/work/antigravity`. Mount a volume per running container. Back up the volume securely. `docker compose down -v` deletes it.
+The Compose volume mounts at `/state`. It holds the full agent installations, the SSH host key, the generated setup password, and the agent home directory. Provider credentials and settings live under `/state/home`. Startup workspaces are `/state/home/work/claude`, `/state/home/work/codex`, and `/state/home/work/antigravity`. Mount a volume per running container. Back up the volume securely. `docker compose down -v` deletes it.
 
-Use the provided Bash shell, GNU utilities, Git, C/C++ compilers, CMake, Ninja, Python and pip, pipx, Node.js and npm, .NET SDK, and Java and Maven. Install additional tools as `agent` with `npm install -g <package>`, `pipx install <package>`, or a Python virtual environment under your home directory. These installs persist in the volume. To add a system package, a Docker operator can run `docker compose exec --user root agents bash` and install it with APT. Add recurring system dependencies to the Dockerfile so they survive container replacement.
+Use the provided Bash shell, GNU utilities, Git, C/C++ compilers, CMake, Ninja, Python and pip, pipx, Node.js and npm, .NET SDK, and Java and Maven. Install more tools in either of these ways:
+
+- **System packages:** run `sudo apt-get update && sudo apt-get install <package>`. The container records the package names in the volume. After you replace the container, it installs them again in the background, which needs network access. Packages from additional APT repositories, and files that you add outside `/state`, do not persist. Add those to the Dockerfile.
+- **User tools:** run `npm install -g <package>` or `pipx install <package>`, or use a Python virtual environment under your home directory. These persist in the volume.
 
 ## Updates
 
 The GitHub Actions workflow builds both architectures on native runners, checks startup and SSH, then publishes a single multi-platform image. It runs on pushes to `main`, on demand, and daily. Builds resolve current vendor CLI releases and current packages for Ubuntu 24.04, Node.js 24 LTS, .NET 10 LTS, and Java 25 LTS.
 
-Run `docker compose pull && docker compose up -d --no-build` to replace a registry-based container. Run the local build commands again if you build from source. At startup, the container activates the image's bundled CLI versions from the volume and preserves provider settings and work. Older binary bundles remain under `/state/home/.agent-binaries` for rollback.
+Run `docker compose pull && docker compose up -d --no-build` to replace a registry-based container. Run the local build commands again if you build from source. At startup, the container activates the image's bundled CLI versions from the volume and preserves provider settings and work. Older binary bundles remain under `/state/home/.agent-binaries` for rollback. The Codex Remote Control server is a separate copy in the volume and updates itself.

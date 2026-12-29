@@ -21,6 +21,8 @@ RUN apt-get update \
     && groupadd --gid 10001 agent \
     && useradd --uid 10001 --gid agent --home-dir /state/home --shell /bin/bash agent \
     && passwd -d agent \
+    && echo 'agent ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/agent \
+    && chmod 0440 /etc/sudoers.d/agent \
     && install -d -m 0755 /state
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
@@ -50,12 +52,16 @@ RUN mkdir -p "$HOME" payload \
 FROM base
 LABEL org.opencontainers.image.source="https://github.com/Tedd/Tedd.AgentsContainer"
 COPY --from=vendor /seed/agents.tar /seed/agents.id /opt/agents/
-COPY --chmod=0755 container/entrypoint container/seed-agents container/agentctl /usr/local/bin/
+COPY --chmod=0755 container/entrypoint container/seed-agents container/agentctl container/run-agent \
+    container/setup-server container/apt-state /usr/local/bin/
+COPY container/setup.html /usr/local/share/agents/
+COPY container/codex.toml /etc/codex/config.toml
 COPY container/tmux.conf /etc/agents-tmux.conf
 COPY container/sshd_config /etc/agents-sshd.conf
 COPY container/profile.sh /etc/profile.d/agents.sh
 RUN for name in claude codex agy; do \
         ln -s "/state/home/.agent-binaries/current/bin/$name" "/usr/local/bin/$name"; \
-    done
-EXPOSE 2222
+    done \
+    && apt-mark showmanual | LC_ALL=C sort -u > /opt/agents/apt-base
+EXPOSE 2222 8080
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint"]

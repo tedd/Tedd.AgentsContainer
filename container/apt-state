@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Records APT packages that were added to the running container and installs them
+# again after the container is replaced. The list is on the persistent volume.
+set -uo pipefail
+
+base=/opt/agents/apt-base
+list=/state/apt-packages
+export DEBIAN_FRONTEND=noninteractive LC_ALL=C
+
+added() { comm -13 "$base" <(apt-mark showmanual | sort -u); }
+missing() { comm -23 <(sort -u "$list") <(sort -u "$base" <(apt-mark showmanual)); }
+stamp() { stat -c '%Y:%s' /var/lib/dpkg/status /var/lib/apt/extended_states 2>/dev/null; }
+
+touch "$list"
+failed=
+mapfile -t packages < <(missing)
+if (( ${#packages[@]} )); then
+    echo "Installing recorded packages: ${packages[*]}"
+    until apt-get update -qq; do sleep 30; done
+    if ! apt-get install -y -qq --no-install-recommends -- "${packages[@]}" > /dev/null; then
+        # One unavailable package must not block the others.
+        for package in "${packages[@]}"; do
+            apt-get install -y -qq --no-install-recommends -- "$package" > /dev/null \
+                || echo "Could not install $package." >&2
+        done
+    fi
+    # Keep the names that failed, so that the next start tries them again.
+    failed=$(missing)
+fi
+
+previous=
+while true; do
+    current=$(stamp)
+    if [[ $current != "$previous" ]]; then
+        { added; printf '%s\n' "$failed"; } | sed '/^$/d' | sort -u > "$list.new" && mv "$list.new" "$list"
+        previous=$current
+    fi
+    sleep 5
+done
