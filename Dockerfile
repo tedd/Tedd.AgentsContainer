@@ -32,41 +32,24 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
     && ln -s /usr/bin/python3 /usr/local/bin/python
 
-FROM base AS vendor
-RUN install -d -m 0755 -o agent -g agent /seed
-USER agent
-ENV HOME=/seed/home
-WORKDIR /seed
-RUN mkdir -p "$HOME" payload \
-    && npm install --global --prefix /seed/payload --no-audit --no-fund --allow-scripts=@anthropic-ai/claude-code \
-        @anthropic-ai/claude-code@latest @openai/codex@latest \
-    && curl --fail --show-error --silent --location --retry 3 \
-        https://antigravity.google/cli/install.sh --output /seed/install-agy.sh \
-    && bash /seed/install-agy.sh --dir /seed/payload/bin \
-    && curl --fail --show-error --silent --location --retry 3 \
-        https://raw.githubusercontent.com/tedd/Tedd.DotNetLab/main/tools/install.sh --output /seed/install-dotnetlab.sh \
-    && bash /seed/install-dotnetlab.sh --client none --skip-path --install-dir /seed/payload/lib/dotnetlab \
-    && rm payload/lib/dotnetlab/dotnetlab \
-    && payload/bin/claude --version \
-    && payload/bin/codex --version \
-    && payload/bin/agy --version \
-    && tar --sort=name --mtime=@0 --owner=0 --group=0 -cf agents.tar -C payload . \
-    && sha256sum agents.tar | cut -d ' ' -f 1 > agents.id
-
 FROM base
 LABEL org.opencontainers.image.source="https://github.com/Tedd/Tedd.AgentsContainer"
-COPY --from=vendor /seed/agents.tar /seed/agents.id /opt/agents/
-COPY --chmod=0755 container/entrypoint container/seed-agents container/agentctl container/run-agent \
-    container/run-connection container/setup-server container/apt-state \
-    container/dotnetlab /usr/local/bin/
+COPY --chmod=0755 container/entrypoint container/agentctl container/run-agent \
+    container/run-connection container/setup-server container/apt-state /usr/local/bin/
 COPY container/setup.html /usr/local/share/agents/
 COPY container/codex.toml /etc/codex/config.toml
 COPY container/tmux.conf /etc/agents-tmux.conf
 COPY container/sshd_config /etc/agents-sshd.conf
 COPY container/profile.sh /etc/profile.d/agents.sh
-RUN for name in claude codex agy; do \
-        ln -s "/state/home/.agent-binaries/current/bin/$name" "/usr/local/bin/$name"; \
-    done \
+# The agents are not in the image because their licenses do not all permit redistribution.
+# run-agent downloads them from the vendors at the first start.
+RUN curl --fail --show-error --silent --location --retry 3 \
+        https://raw.githubusercontent.com/tedd/Tedd.DotNetLab/main/tools/install.sh --output /tmp/install-dotnetlab.sh \
+    && bash /tmp/install-dotnetlab.sh --client none --skip-path --install-dir /opt/dotnetlab \
+    && rm /tmp/install-dotnetlab.sh \
+    && chown -R agent:agent /opt/dotnetlab \
+    && ln -s /opt/dotnetlab/dotnetlab /usr/local/bin/dotnetlab \
+    && install -d /opt/agents \
     && apt-mark showmanual | LC_ALL=C sort -u > /opt/agents/apt-base
 EXPOSE 2222 8080
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/entrypoint"]

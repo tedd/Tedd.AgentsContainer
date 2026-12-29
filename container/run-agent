@@ -1,15 +1,50 @@
 #!/usr/bin/env bash
-# Keeps one agent signed in and reachable through its vendor's Remote Control.
+# Installs one agent, and keeps it signed in and reachable through its vendor's Remote Control.
 # agentctl runs this script in the agent's tmux session.
 set -uo pipefail
 
 name=${1:?Pass claude, codex, or antigravity}
-state_file=${AGENTS_RUNTIME:-/run/agents}/$name
+runtime=${AGENTS_RUNTIME:-/run/agents}
+state_file=$runtime/$name
+case "$name" in
+    claude) command=claude installer=https://claude.ai/install.sh ;;
+    codex) command=codex installer=https://chatgpt.com/codex/install.sh ;;
+    antigravity) command=agy installer=https://antigravity.google/cli/install.sh ;;
+    *) exit 2 ;;
+esac
 
 # Ctrl+C stops the current command, not this supervisor.
 trap : INT
 
 set_state() { printf '%s\n' "$1" > "$state_file"; }
+
+install_from_vendor() {
+    local script code
+    script=$(mktemp)
+    curl --fail --silent --show-error --location --retry 3 "$installer" --output "$script" \
+        && CODEX_NON_INTERACTIVE=1 bash "$script" < /dev/null
+    code=$?
+    rm -f -- "$script"
+    return "$code"
+}
+
+# The CLI stays in the volume. Later starts only update it.
+prepare() {
+    set_state installing
+    if command -v "$command" > /dev/null; then
+        echo "Checking for an update of $name."
+        timeout 300 "$command" update < /dev/null || echo "Could not update $name. The installed version starts."
+    else
+        echo "Downloading $name from $installer."
+        until install_from_vendor && command -v "$command" > /dev/null; do
+            echo "Could not install $name. Next attempt in 30 seconds. Press Enter to try now."
+            read -r -t 30
+        done
+    fi
+    # The lock keeps the agents from preparing the shared DotNetLab workspace at the same time.
+    flock "$runtime/dotnetlab.lock" dotnetlab install "$name" --scope user > /dev/null \
+        || echo "Could not register DotNetLab with $name."
+}
 
 signed_in() {
     case "$name" in
@@ -62,6 +97,7 @@ wait_for_sign_in() {
     done
 }
 
+prepare
 delay=5
 while true; do
     wait_for_sign_in

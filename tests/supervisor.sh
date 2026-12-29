@@ -30,6 +30,10 @@ cat > "$scratch/bin/agy" <<'STUB'
 echo "agy $*" >> "$STUBS/log"
 if [[ $* == *' serve' ]]; then exec sleep 60; fi
 STUB
+cat > "$scratch/bin/dotnetlab" <<'STUB'
+#!/usr/bin/env bash
+echo "dotnetlab $*" >> "$STUBS/log"
+STUB
 cat > "$scratch/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "gh $*" >> "$STUBS/log"
@@ -72,6 +76,8 @@ done
 
 # Claude: sign in on request, then restart Remote Control after it exits.
 expect claude signed-out
+expect log 'claude update'
+expect log 'dotnetlab install claude --scope user'
 "${server[@]}" send-keys -t claude Enter
 expect log 'claude auth login'
 expect log 'claude remote-control' 2

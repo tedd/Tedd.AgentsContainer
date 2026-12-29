@@ -63,9 +63,9 @@ agents_json() {
 # The state of all agents and connections before any sign-in.
 waiting='[.agents[].state] == ["signed-out", "signed-out", "signed-out", "not-connected", "not-connected"]'
 
-# Pass a jq condition. Sign-in checks start the vendor CLIs, so allow some time.
+# Pass a jq condition. The first start downloads the vendor CLIs, so allow some time.
 wait_for_agents() {
-    for ((attempt = 0; attempt < 60; attempt++)); do
+    for ((attempt = 0; attempt < 180; attempt++)); do
         if agents_json | jq --exit-status "$1" > /dev/null; then
             return
         fi
@@ -76,17 +76,22 @@ wait_for_agents() {
     return 1
 }
 
+# The published image must not contain the agents, because of their licenses.
+if docker run --rm --entrypoint find "$AGENTS_IMAGE" / -xdev \
+    \( -name claude -o -name codex -o -name agy -o -name claude-code \) -not -path '/etc/*' | grep .; then
+    echo 'The image contains an agent.' >&2
+    exit 1
+fi
+
 "${compose[@]}" up -d --no-build --pull never
 wait_for_ssh
+wait_for_agents "$waiting"
 connect bash -s <<'REMOTE'
 set -euo pipefail
 test "$(id -u)" = 10001
 test "$HOME" = /state/home
 for binary in claude codex agy; do
-    case "$(readlink -f "$(command -v "$binary")")" in
-        "$HOME"/.agent-binaries/*) ;;
-        *) exit 1 ;;
-    esac
+    test "$(command -v "$binary")" = "$HOME/.local/bin/$binary"
     "$binary" --version
 done
 sessions=$(agentctl list)
@@ -115,7 +120,6 @@ if tmux -L agents show-environment -g | grep AGENTS_SETUP_PASSWORD; then exit 1;
 REMOTE
 
 # The setup page needs the password, and changes need the custom header.
-wait_for_agents "$waiting"
 test "$(setup_status /)" = 401
 test "$(setup_status / --user agent:wrong)" = 401
 test "$(setup_status / --user agent:smoke-test)" = 200

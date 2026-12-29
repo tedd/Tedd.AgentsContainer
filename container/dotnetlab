@@ -1,4 +1,0 @@
-#!/usr/bin/env bash
-# Runs the DotNetLab version in the active agent bundle.
-export DOTNET_ROLL_FORWARD_TO_PRERELEASE=1
-exec dotnet --roll-forward Major /state/home/.agent-binaries/current/lib/dotnetlab/Tedd.DotNetLab.Host.dll "$@"

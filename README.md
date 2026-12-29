@@ -19,8 +19,6 @@ You can put these settings in a `.env` file next to `compose.yaml`:
 Pull the image from GitHub Container Registry, or build it locally.
 
 ```sh
-# For the private GHCR image, use a GitHub token with read:packages.
-docker login ghcr.io -u YOUR_GITHUB_LOGIN
 docker compose pull
 docker compose up -d --no-build
 ```
@@ -30,6 +28,8 @@ docker compose up -d --no-build
 docker compose build --pull --no-cache
 docker compose up -d --no-build --pull never
 ```
+
+The image does not contain the agents, because their licenses do not all permit redistribution. At its first start, the container downloads them from Anthropic, OpenAI, and Google with the vendors' own installers. This needs network access and about 2 GB in the volume. Your use of each agent is subject to its vendor's terms.
 
 ## Set up Remote Control
 
@@ -76,7 +76,7 @@ Codex uses the container as its sandbox because default Docker settings block th
 
 The Compose volume mounts at `/state`. It holds the full agent installations, the SSH host key, the generated setup password, and the agent home directory. Provider credentials and settings live under `/state/home`. Startup workspaces are `/state/home/work/claude`, `/state/home/work/codex`, and `/state/home/work/antigravity`. Mount a volume per running container. Back up the volume securely. `docker compose down -v` deletes it.
 
-[DotNetLab](https://github.com/tedd/Tedd.DotNetLab) is installed for .NET performance work. Its MCP server and skill are registered with all three agents, and the `dotnetlab` command is available in the shell. Its workspace is `/state/home/.local/share/dotnetlab/workspace`. When a new image starts for the first time, the container registers DotNetLab again and keeps your other agent settings.
+[DotNetLab](https://github.com/tedd/Tedd.DotNetLab) is installed for .NET performance work. Its MCP server and skill are registered with all three agents, and the `dotnetlab` command is available in the shell. Its workspace is `/state/home/.local/share/dotnetlab/workspace`. The container registers DotNetLab at each start and keeps your other agent settings.
 
 Use the provided Bash shell, GNU utilities, Git, C/C++ compilers, CMake, Ninja, Python and pip, pipx, Node.js and npm, .NET SDK, and Java and Maven. Install more tools in either of these ways:
 
@@ -85,6 +85,8 @@ Use the provided Bash shell, GNU utilities, Git, C/C++ compilers, CMake, Ninja, 
 
 ## Updates
 
-The GitHub Actions workflow builds both architectures on native runners, checks startup and SSH, then publishes a single multi-platform image. It runs on pushes to `main`, on demand, and daily. Builds resolve current vendor CLI releases and current packages for Ubuntu 24.04, Node.js 24 LTS, .NET 10 LTS, and Java 25 LTS.
+The GitHub Actions workflow builds both architectures on native runners, checks startup, agent installation, and SSH, then publishes a single multi-platform image. It runs on pushes to `main`, on demand, and daily. Builds resolve the current DotNetLab release and current packages for Ubuntu 24.04, Node.js 24 LTS, .NET 10 LTS, and Java 25 LTS.
 
-Run `docker compose pull && docker compose up -d --no-build` to replace a registry-based container. Run the local build commands again if you build from source. At startup, the container activates the image's bundled CLI and DotNetLab versions from the volume and preserves provider settings and work. Older binary bundles remain under `/state/home/.agent-binaries` for rollback. The Codex Remote Control server is a separate copy in the volume and updates itself.
+Run `docker compose pull && docker compose up -d --no-build` to replace a registry-based container. Run the local build commands again if you build from source. The volume keeps the agents, provider settings, and work.
+
+The agents update separately from the image. Each container start runs the vendors' update commands, and so does **Restart** on the setup page or `agentctl restart <name>`. If an update fails, the installed version starts. The Codex Remote Control server is a separate copy that updates itself. DotNetLab comes with the image.

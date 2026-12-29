@@ -28,7 +28,8 @@ if [[ -z $password ]]; then
     echo "Setup page: user name agent, password $password"
 fi
 
-runuser -u agent -- /usr/local/bin/seed-agents
+# Earlier images kept copies of the agents here. run-agent now installs them in ~/.local/bin.
+rm -rf /state/home/.agent-binaries
 
 # The trap calls this function.
 # shellcheck disable=SC2317
