@@ -36,7 +36,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build fresh image
-        run: docker build --pull --no-cache --platform "linux/${{ matrix.arch }}" --tag agents-test .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          netrc="$RUNNER_TEMP/netrc"
+          (umask 077; printf 'machine api.github.com login x-access-token password %s\n' "$GH_TOKEN" > "$netrc")
+          docker build --pull --no-cache --platform "linux/${{ matrix.arch }}" --secret "id=netrc,src=$netrc" --tag agents-test .
+          rm "$netrc"
       - name: Test SSH, agent startup, and persistence
         run: bash tests/smoke.sh agents-test
       - name: Push tested image

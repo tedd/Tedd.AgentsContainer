@@ -43,10 +43,14 @@ COPY container/sshd_config /etc/agents-sshd.conf
 COPY container/profile.sh /etc/profile.d/agents.sh
 # The agents are not in the image because their licenses do not all permit redistribution.
 # run-agent downloads them from the vendors at the first start.
-RUN curl --fail --show-error --silent --location --retry 3 \
+# The DotNetLab installer calls the GitHub API, which limits anonymous requests by address.
+# The optional netrc secret lets curl authenticate, and does not stay in the image.
+RUN --mount=type=secret,id=netrc \
+    if [ -f /run/secrets/netrc ]; then echo 'netrc-file = /run/secrets/netrc' > ~/.curlrc; fi \
+    && curl --fail --show-error --silent --location --retry 3 \
         https://raw.githubusercontent.com/tedd/Tedd.DotNetLab/main/tools/install.sh --output /tmp/install-dotnetlab.sh \
     && bash /tmp/install-dotnetlab.sh --client none --skip-path --install-dir /opt/dotnetlab \
-    && rm /tmp/install-dotnetlab.sh \
+    && rm -f /tmp/install-dotnetlab.sh ~/.curlrc \
     && chown -R agent:agent /opt/dotnetlab \
     && ln -s /opt/dotnetlab/dotnetlab /usr/local/bin/dotnetlab \
     && install -d /opt/agents \
