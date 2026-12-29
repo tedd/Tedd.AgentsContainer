@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Password-protected page that shows each agent's terminal and sends input to it."""
+"""Password-protected page that shows each agent and connection terminal and sends input to it."""
 import base64
 import hmac
 import json
@@ -13,7 +13,8 @@ from pathlib import Path
 PASSWORD = os.environ.pop("AGENTS_SETUP_PASSWORD").encode()
 PAGE = Path("/usr/local/share/agents/setup.html").read_bytes()
 RUNTIME = Path("/run/agents")
-AGENTS = ("claude", "codex", "antigravity")
+# Names of the tmux sessions: the agents, then the optional connections.
+NAMES = ("claude", "codex", "antigravity", "github", "jira")
 KEYS = ("Enter", "Up", "Down", "Escape", "C-c")
 QUESTION = re.compile(r"\[y/n\]|\(y/n\)", re.IGNORECASE)
 
@@ -101,7 +102,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(200, PAGE, "text/html; charset=utf-8")
         elif self.path == "/api/agents":
             self.respond_json(200, {"host": os.uname().nodename,
-                                    "agents": [describe(name) for name in AGENTS]})
+                                    "agents": [describe(name) for name in NAMES]})
         else:
             self.respond_json(404, {"error": "Not found"})
 
@@ -118,7 +119,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid request size")
             request = json.loads(self.rfile.read(length))
             name = request["agent"]
-            if name not in AGENTS:
+            if name not in NAMES:
                 raise ValueError("Unknown agent")
             if self.path == "/api/send":
                 send(name, request)

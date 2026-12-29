@@ -53,7 +53,7 @@ FROM base
 LABEL org.opencontainers.image.source="https://github.com/Tedd/Tedd.AgentsContainer"
 COPY --from=vendor /seed/agents.tar /seed/agents.id /opt/agents/
 COPY --chmod=0755 container/entrypoint container/seed-agents container/agentctl container/run-agent \
-    container/setup-server container/apt-state /usr/local/bin/
+    container/run-connection container/setup-server container/apt-state /usr/local/bin/
 COPY container/setup.html /usr/local/share/agents/
 COPY container/codex.toml /etc/codex/config.toml
 COPY container/tmux.conf /etc/agents-tmux.conf

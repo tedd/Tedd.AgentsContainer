@@ -5,15 +5,20 @@ set -euo pipefail
 # shellcheck source=/dev/null
 source /etc/profile.d/agents.sh
 
-sessions=(claude codex antigravity)
+agents=(claude codex antigravity)
+connections=(github jira)
+sessions=("${agents[@]}" "${connections[@]}")
 server=(tmux -L agents -f /etc/agents-tmux.conf)
 
 start_session() {
-    local name=$1
-    local directory="$HOME/work/$name"
+    local name=$1 runner=run-agent directory="$HOME/work/$1"
+    if [[ " ${connections[*]} " == *" $name "* ]]; then
+        runner=run-connection
+        directory=$HOME
+    fi
     mkdir -p "$directory"
     # A wide window keeps long sign-in links readable.
-    "${server[@]}" new-session -d -x 200 -y 50 -s "$name" -c "$directory" "exec /usr/local/bin/run-agent $name"
+    "${server[@]}" new-session -d -x 200 -y 50 -s "$name" -c "$directory" "exec /usr/local/bin/$runner $name"
 }
 
 stop_session() {
@@ -27,7 +32,8 @@ is_running() {
 }
 
 usage() {
-    echo 'Usage: agentctl list | attach <claude|codex|antigravity> | restart <claude|codex|antigravity>' >&2
+    echo 'Usage: agentctl list | attach <name> | restart <name>' >&2
+    echo "Names: ${sessions[*]}" >&2
     exit 2
 }
 
@@ -46,7 +52,7 @@ case "${1:-}" in
         ;;
     attach|restart)
         name=${2:-}
-        case "$name" in claude|codex|antigravity) ;; *) usage ;; esac
+        if [[ -z $name || " ${sessions[*]} " != *" $name "* ]]; then usage; fi
         if [[ $1 == restart ]]; then
             stop_session "$name"
             # The Codex server is a daemon that outlives its session.

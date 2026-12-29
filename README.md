@@ -44,6 +44,15 @@ docker compose up -d --no-build --pull never
 | Codex | The ChatGPT app, after you select **Create pairing code** | Device-code login enabled in your ChatGPT settings. The Codex CLI marks this feature as experimental, and OpenAI documents device pairing only for its desktop app. [Documentation](https://developers.openai.com/codex/remote-connections) |
 | Antigravity | [antigravity.google.com](https://antigravity.google.com) or Antigravity Mobile | A personal Google Account, or a work account with Remote Control enabled. [Documentation](https://antigravity.google/docs/remote-control) |
 
+### Connect GitHub and Jira
+
+These sign-ins are optional, and all agents share them. On the setup page, select **Connect** and answer the questions. Use the arrow buttons and **Enter** to choose from a list.
+
+| Connection | Sign-in | Result |
+| --- | --- | --- |
+| GitHub | Choose the web browser for access to every repository that your account can reach. To limit access, choose the token option and paste a [fine-grained token](https://github.com/settings/personal-access-tokens). | `git` and `gh` use your account. The page also asks for the commit name and email. |
+| Jira | Accept Atlassian's terms, open the link, and select your site. Your administrator may need to allow the app. | Installs [Teamwork Graph CLI](https://developer.atlassian.com/cloud/twg-cli/), Atlassian's recommended CLI, and its skills for the agents. It also covers Confluence and other Atlassian apps. |
+
 Sign-ins persist in the volume. After a container restart, the agents connect again without the setup page. If an agent stops, its supervisor starts it again, with a longer delay after repeated failures.
 
 The setup page controls the agents and their credentials, and it uses unencrypted HTTP. Keep it on loopback or a trusted private network. For access over other networks, use an SSH tunnel or an HTTPS reverse proxy.
@@ -59,7 +68,7 @@ agentctl restart claude
 
 `agentctl attach` opens the same terminal as the setup page. Detach with **Ctrl+B**, then **D**. To work in a terminal conversation, run `claude`, `codex`, or `agy` in the SSH shell. From another machine, use `ssh -J operator@docker-host -p 2222 agent@127.0.0.1`.
 
-SSH keys grant access to the shared `agent` account. Anyone with that access can use the three agents, their saved credentials, and their files.
+SSH keys grant access to the shared `agent` account. Anyone with that access can use the three agents, the connected accounts, their saved credentials, and their files.
 
 ## Storage and tools
 

@@ -60,6 +60,9 @@ agents_json() {
     curl --fail --silent --user agent:smoke-test "$(setup_url /api/agents)"
 }
 
+# The state of all agents and connections before any sign-in.
+waiting='[.agents[].state] == ["signed-out", "signed-out", "signed-out", "not-connected", "not-connected"]'
+
 # Pass a jq condition. Sign-in checks start the vendor CLIs, so allow some time.
 wait_for_agents() {
     for ((attempt = 0; attempt < 60; attempt++)); do
@@ -106,7 +109,7 @@ if tmux -L agents show-environment -g | grep AGENTS_SETUP_PASSWORD; then exit 1;
 REMOTE
 
 # The setup page needs the password, and changes need the custom header.
-wait_for_agents '[.agents[].state] == ["signed-out", "signed-out", "signed-out"]'
+wait_for_agents "$waiting"
 test "$(setup_status /)" = 401
 test "$(setup_status / --user agent:wrong)" = 401
 test "$(setup_status / --user agent:smoke-test)" = 200
@@ -144,7 +147,7 @@ connect 'test -f /state/home/work/codex/persisted && agentctl list'
 "${compose[@]}" up -d --force-recreate --no-build --pull never
 wait_for_ssh
 connect 'test -f /state/home/work/codex/persisted && agentctl list'
-wait_for_agents '[.agents[].state] == ["signed-out", "signed-out", "signed-out"]'
+wait_for_agents "$waiting"
 for ((attempt = 0; attempt < 60; attempt++)); do
     if connect test -x /usr/games/sl; then break; fi
     sleep 1
@@ -153,4 +156,4 @@ connect test -x /usr/games/sl
 
 # SSH is optional.
 AGENTS_AUTHORIZED_KEYS=/dev/null "${compose[@]}" up -d --force-recreate --no-build --pull never
-wait_for_agents '[.agents[].state] == ["signed-out", "signed-out", "signed-out"]'
+wait_for_agents "$waiting"

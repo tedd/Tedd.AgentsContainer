@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Offers one optional sign-in that all agents share, and reports its status.
+# agentctl runs this script in the connection's tmux session.
+set -uo pipefail
+
+name=${1:?Pass github or jira}
+state_file=${AGENTS_RUNTIME:-/run/agents}/$name
+
+# Ctrl+C stops the current command, not this script.
+trap : INT
+
+set_state() { printf '%s\n' "$1" > "$state_file"; }
+
+# These checks read local credentials only, so they also work without a network.
+connected() {
+    case "$name" in
+        github) gh auth token ;;
+        jira) twg auth profile list --output json | jq --exit-status '.data.profiles | length > 0' ;;
+    esac > /dev/null 2>&1 < /dev/null
+}
+
+set_commit_identity() {
+    local author email answer
+    author=$(git config --global user.name || gh api user --jq '.name // .login') || author=
+    email=$(git config --global user.email \
+        || gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"') || email=
+    echo 'Set the author of the commits that the agents make. Press Enter to accept a value.'
+    read -r -p "Name [$author]: " answer
+    author=${answer:-$author}
+    read -r -p "Email [$email]: " answer
+    email=${answer:-$email}
+    if [[ -n $author ]]; then git config --global user.name "$author"; fi
+    if [[ -n $email ]]; then git config --global user.email "$email"; fi
+}
+
+connect_github() {
+    # The container has no browser, so print the link. Pushing workflow files needs the extra scope.
+    GH_BROWSER='echo' gh auth login --hostname github.com --git-protocol https --scopes workflow || return
+    gh auth setup-git --hostname github.com
+    set_commit_identity
+}
+
+# The installer also asks for consent, signs in, and installs skills for the agents.
+connect_jira() {
+    if connected; then
+        twg login --force
+    elif command -v twg > /dev/null; then
+        twg setup
+    else
+        local installer
+        installer=$(mktemp)
+        curl --fail --silent --show-error --location --retry 2 \
+            https://teamwork-graph.atlassian.com/cli/install --output "$installer" && bash "$installer"
+        rm -f -- "$installer"
+    fi
+}
+
+while true; do
+    if connected; then
+        set_state connected
+        echo "$name is connected. To connect again, type S and press Enter."
+        while connected; do
+            if read -r -t 60 answer && [[ ${answer,,} == s ]]; then
+                "connect_$name"
+                echo "To connect $name again, type S and press Enter."
+            fi
+        done
+    fi
+    set_state not-connected
+    echo "$name is optional and is not connected. Press Enter to connect."
+    until connected; do
+        if read -r -t 60; then
+            "connect_$name"
+            connected || echo "$name is not connected. Press Enter to try again."
+        fi
+    done
+done

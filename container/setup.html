@@ -19,12 +19,17 @@ input, button { font: inherit; padding: .4rem .7rem; }
 <h1>Agents on <span id="host">this container</span></h1>
 <p>Sign in to each agent, then answer the questions in its terminal. Open the links in this browser.</p>
 <p id="error" role="alert"></p>
-<main></main>
+<div id="agents"></div>
+<h1>Optional connections</h1>
+<p>All agents share these sign-ins. The agents work without them.</p>
+<div id="connections"></div>
 <script>
 const info = {
   claude: {title: 'Claude Code', use: 'https://claude.ai/code'},
-  codex: {title: 'Codex', use: null},
+  codex: {title: 'Codex'},
   antigravity: {title: 'Antigravity', use: 'https://antigravity.google.com'},
+  github: {title: 'GitHub', connection: true},
+  jira: {title: 'Jira and other Atlassian apps', connection: true},
 };
 const states = {
   starting: 'Starting',
@@ -32,6 +37,8 @@ const states = {
   question: 'Needs an answer',
   running: 'Remote Control process is running',
   retrying: 'Stopped, will start again',
+  'not-connected': 'Not connected',
+  connected: 'Connected',
 };
 const error = document.getElementById('error');
 const panels = {};
@@ -66,11 +73,11 @@ function button(label, path, body) {
   return element('button', {type: 'button', onclick: () => act(path, body)}, label);
 }
 function createPanel(agent) {
-  const {title, use} = info[agent];
+  const {title, use, connection} = info[agent];
   const send = (label, body) => button(label, '/api/send', {agent, ...body});
   const state = element('span');
   const screen = element('pre', {tabIndex: 0});
-  const input = element('input', {autocomplete: 'off', spellcheck: false, placeholder: 'Code or answer'});
+  const input = element('input', {autocomplete: 'off', spellcheck: false, placeholder: 'Code, token, or answer'});
   input.setAttribute('aria-label', 'Input for ' + title);
   const form = element('form', {onsubmit(event) {
     event.preventDefault();
@@ -78,19 +85,19 @@ function createPanel(agent) {
     input.value = '';
     act('/api/send', {agent, text});
   }}, input, element('button', {}, 'Send'));
-  const signIn = send('Start sign-in', {key: 'Enter'});
-  const again = send('Sign in again', {text: 's'});
+  const signIn = send(connection ? 'Connect' : 'Start sign-in', {key: 'Enter'});
+  const again = send(connection ? 'Connect again' : 'Sign in again', {text: 's'});
   const pair = send('Create pairing code', {text: 'p'});
   const buttons = element('div', {className: 'buttons'}, signIn, again, pair,
     send('Yes', {text: 'y'}), send('Enter', {key: 'Enter'}), send('↑', {key: 'Up'}), send('↓', {key: 'Down'}),
     send('Esc', {key: 'Escape'}), send('Ctrl+C', {key: 'C-c'}), button('Restart', '/api/restart', {agent}));
   const header = element('header', {}, element('h2', {}, title), state);
   if (use) header.append(link(use));
-  document.querySelector('main').append(element('section', {}, header, screen, form, buttons));
+  document.getElementById(connection ? 'connections' : 'agents').append(element('section', {}, header, screen, form, buttons));
   return {update(data) {
     state.textContent = states[data.state] ?? data.state;
-    signIn.hidden = data.state !== 'signed-out';
-    again.hidden = data.state !== 'retrying';
+    signIn.hidden = !['signed-out', 'not-connected'].includes(data.state);
+    again.hidden = !['retrying', 'connected'].includes(data.state);
     pair.hidden = agent !== 'codex' || data.state !== 'running';
     if (screen.dataset.text === data.screen) return;
     screen.dataset.text = data.screen;
